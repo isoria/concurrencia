@@ -1,0 +1,299 @@
+\documentclass[conference,10pt,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{balance}
+\usepackage{microtype}
+\graphicspath{{../figures/}}
+\hypersetup{hidelinks,breaklinks=true}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\pnov}{\ensuremath{p_{95}}}
+\newcommand{\pnovn}{\ensuremath{p_{99}}}
+
+\begin{document}
+\title{Evaluación experimental de la concurrencia acotada para reducir la latencia de agregación de servicios HTTP en arquitecturas de software}
+\author{\IEEEauthorblockN{Ivan Soria Solis}\IEEEauthorblockA{Universidad Nacional José María Arguedas\\Perú\\\href{mailto:isoria@unajma.edu.pe}{isoria@unajma.edu.pe}}}
+\maketitle
+
+\begin{abstract}
+La composición de respuestas de varios servicios HTTP puede aumentar el tiempo de una petición aun cuando cada dependencia responda rápidamente. Se estudia el efecto de limitar la concurrencia en un agregador \emph{fan-out/fan-in}, comparando tres configuraciones del mismo algoritmo: ejecución secuencial (S), cuatro trabajadores (P4) y ocho trabajadores (P8). Se realizó una medición efectiva, no una simulación de tiempos: un servidor HTTP local entregó respuestas JSON correctas con una demora artificial controlada de 15 ms, mientras el cliente registró la duración de cada agregación con un reloj monotónico. El diseño incluyó 4, 8 y 16 dependencias, cinco calentamientos excluidos y 30 corridas válidas por configuración y tamaño (270 observaciones conservadas en CSV). Con 16 dependencias, la mediana fue 256,68, 69,00 y 38,58 ms, respectivamente; los percentiles 95 fueron 261,22, 70,69 y 41,64 ms. La reducción de la mediana de S a P4 fue del 73,1\%; la mediana de las diferencias pareadas alcanzó 187,96 ms, con intervalo bootstrap del 95\% entre 187,40 y 189,16 ms y \(p_{\mathrm{Holm}}<0{,}001\). Las dos configuraciones concurrentes cumplieron un umbral previamente declarado de \(\pnov\leq90\) ms para 16 dependencias. Los hallazgos sustentan una mejora de comportamiento temporal \emph{solo} bajo llamadas independientes y latencia de red local controlada; no se extrapolan a la nube pública ni a cargas sostenidas sin nuevas pruebas.
+\end{abstract}
+
+\begin{IEEEkeywords}
+concurrencia acotada, servicios HTTP, arquitectura de software, latencia, pruebas de rendimiento, DevOps, reproducibilidad experimental.
+\end{IEEEkeywords}
+
+\section{Introducción}
+\subsection{Contexto, problema y umbral}
+Un servicio compuesto puede necesitar datos de varias API antes de responder a una petición. Si invoca cada dependencia una después de otra, la latencia total se aproxima a la suma de sus tiempos; si son independientes y se ejecutan concurrentemente, la duración se acerca al tiempo de la ruta crítica más los costos de coordinación. En sistemas distribuidos, las colas, el \emph{fan-out} y los extremos de la distribución hacen que el tiempo observado sea tan importante como su promedio \cite{dean2013,breakwater2020}.
+
+Se aborda el problema técnico y verificable de agregar 16 respuestas JSON de servicios independientes que tardan 15 ms \emph{por diseño} en procesarse. Se fija, \emph{antes del análisis de la campaña final}, una meta experimental: \(\pnov\leq90\) ms para la agregación de 16 dependencias con todas las respuestas válidas. Este valor es un criterio del banco de pruebas, no un acuerdo de nivel de servicio observado en una empresa. El estudio compara únicamente el patrón de invocación; no optimiza SQL ni procesa comprobantes comerciales, a diferencia del artículo que sirvió de modelo formal.
+
+\subsection{Pregunta, objetivos e hipótesis}
+\emph{Pregunta de investigación:} ¿en qué medida la concurrencia acotada a cuatro u ocho trabajadores reduce la mediana, \pnov{} y \pnovn{} de la latencia de un agregador HTTP respecto de la ejecución secuencial, bajo una demora upstream controlada y para 4, 8 y 16 dependencias?
+
+\emph{Objetivo general:} estimar el efecto de la concurrencia acotada sobre el comportamiento temporal del agregador en condiciones reproducibles. Los objetivos específicos son: OE1, caracterizar la latencia de la línea base S; OE2, implementar P4 y P8 sin cambiar el protocolo HTTP ni la respuesta; OE3, estimar la variación de mediana, \pnov{} y \pnovn{} y contrastar diferencias pareadas; OE4, comprobar la validez de la respuesta, el criterio de 90 ms y la reproducibilidad de los datos brutos.
+
+\emph{Hipótesis direccional H1:} para 16 dependencias, la distribución de diferencias pareadas \(T_S-T_{P4}\) presenta un desplazamiento positivo y \(\pnov(P4)\leq 90\) ms. \emph{H0:} no se observa un desplazamiento positivo. La comparación P8 y los otros tamaños son análisis complementarios. El contraste estadístico por sí solo no establece cumplimiento operativo: el umbral se evalúa separadamente.
+
+\subsection{Variables y operacionalización}
+\begin{table}[!t]
+\caption{Variables del estudio y su medida}
+\label{tab:variables}
+\centering\scriptsize
+\begin{tabularx}{\columnwidth}{@{}p{.25\columnwidth}p{.18\columnwidth}X@{}}
+\toprule
+Variable & Tipo & Operacionalización \\ \midrule
+Trabajadores & Independiente & 1, 4 u 8 hilos; S, P4 y P8 \\ 
+Tiempo agregado & Dependiente & ms; mediana, \pnov, \pnovn \\ 
+Dependencias & Moderadora & 4, 8 y 16 llamadas por petición \\ 
+Demora upstream & Control & \code{sleep(0.015)} s por respuesta \\ 
+Entorno y backlog & Control & loopback, 5 CPU disponibles, cola de escucha 64 \\ 
+Corrección & Condición & HTTP 200, JSON, IDs 0 a \(n-1\) \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+La variable independiente es nominal y tiene tres niveles. Aunque se usa un \code{ThreadPoolExecutor} en todos los casos, la única diferencia entre S, P4 y P8 es \code{max\_workers}; con uno, la ejecución de las llamadas es efectivamente secuencial. Cada medición incluye la creación del ejecutor, las conexiones HTTP, la espera upstream y la validación final.
+
+\section{Estado del arte}
+\subsection{Protocolo y selección de fuentes}
+La revisión es \emph{exploratoria y focalizada}, no una revisión sistemática ni un metaanálisis. Se efectuó una búsqueda web documentada el 23 de noviembre de 2026 en páginas de ACM, USENIX, Google Research y repositorios de publicaciones, con expresiones equivalentes a \code{microservices tail latency fan-out}, \code{RPC overload control}, \code{critical path microservice architecture} y \code{microservice benchmarking}. Se priorizaron textos verificables de 2019--2026, con revisión por pares, evaluación de latencia y enlace oficial o DOI. Dean y Barroso \cite{dean2013} se incorporó como antecedente conceptual anterior al rango. No se registró el número total de aciertos ni el cribado completo de cada motor: por ello no se atribuyen cifras de inclusión/exclusión ni se plantea exhaustividad.
+
+La matriz de la Tabla \ref{tab:literatura} presenta seis trabajos empíricos directamente pertinentes y una fuente conceptual. En la columna \emph{ámbito}, ``microservicios'' denota que el trabajo considera sistemas distribuidos; no significa que reproduzca el presente experimento. La extracción se limita a los títulos, resúmenes y métodos accesibles en las fuentes verificadas.
+
+\begin{table*}[!t]
+\caption{Matriz de síntesis de literatura verificada (selección focalizada)}
+\label{tab:literatura}
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{.15\textwidth}p{.17\textwidth}p{.24\textwidth}X@{}}
+\toprule
+Estudio & Ámbito & Enfoque o variable principal & Relación y limitación para el presente diseño \\ \midrule
+Dean y Barroso \cite{dean2013} & Servicios a gran escala & Latencia de cola y amplificación por subpeticiones & Fundamenta reportar percentiles; no contrasta 1/4/8 trabajadores en servidor local. \\
+Gan et al. \cite{deathstar2019} & Microservicios cloud/edge & \emph{Benchmark} de aplicaciones distribuidas & Aporta cargas realistas, diferentes a la operación aislada controlada aquí. \\
+Gan et al. \cite{seer2019} & Microservicios cloud & Diagnóstico predictivo de problemas de desempeño & Busca causas del problema, no estima el cambio de latencia al variar un ejecutor. \\
+Cho et al. \cite{breakwater2020} & RPC de datacenter & Control de admisión bajo sobrecarga & Justifica acotar concurrencia; examina otro protocolo y régimen de carga. \\
+Zhang et al. \cite{crisp2022} & Trazas RPC & Identificación de rutas críticas & Explica dependencias; no presenta este contraste local de tamaños y trabajadores. \\
+Chen et al. \cite{mrpc2023} & Infraestructura RPC & RPC como servicio del sistema & Evalúa costo de comunicación; cambia infraestructura, no solo el grado de concurrencia. \\
+Zhang et al. \cite{mucache2024} & Grafos de microservicios & Caché interservicios & Reduce llamadas y costos; técnica distinta a paralelizar llamadas sin caché. \\ \bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Brecha de evidencia}
+En este conjunto seleccionado no se identifica un experimento mínimo que mantenga fija una implementación de agregación HTTP y publique cada observación al variar \(\{1,4,8\}\) trabajadores para \(\{4,8,16\}\) dependencias. La brecha es \emph{didáctico-metodológica y de atribución experimental}, no una afirmación de novedad mundial. El aporte del presente trabajo consiste en hacer auditable esa comparación, con umbral previo, código reproducible, CSV íntegro y estadística pareada. No se afirma cubrir el problema de desempeño general de microservicios cloud.
+
+\section{Propuesta}
+\subsection{Modelo conceptual}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{modelo_conceptual.pdf}
+\caption{Modelo causal operativo: trabajadores como intervención, número de dependencias como moderador y duración como respuesta.}
+\label{fig:modelo}
+\end{figure}
+La Fig. \ref{fig:modelo} separa la decisión arquitectónica de sus medidas. Como las dependencias responden de forma independiente, una aproximación ideal sería \(T_S\approx nL+\epsilon_S\) y \(T_P\approx\lceil n/k\rceil L+\epsilon_P\), donde \(n\) es la cantidad de dependencias, \(L=15\) ms es la espera intencional y \(k\) representa el máximo de trabajadores; \(\epsilon\) recoge conexiones, planificación y coordinación. Esas expresiones son \emph{predicciones}, no los valores que se insertaron en los resultados.
+
+El punto crítico es preservar la semántica: cada configuración solicita los mismos \(n\) identificadores, comprueba códigos HTTP y contenido JSON y falla si falta o se duplica una respuesta. La instrumentación rodea la agregación completa; el éxito nunca se infiere únicamente de que el programa terminara rápido.
+
+\subsection{Trazabilidad de objetivos y decisiones}
+\begin{table}[!t]
+\caption{Trazabilidad entre objetivos y evidencias}
+\label{tab:traza}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{@{}p{.16\columnwidth}X@{}}
+\toprule
+Objetivo & Evidencia verificable \\ \midrule
+OE1 & Filas S, tamaños 4/8/16 en \code{measurements.csv} \\
+OE2 & \code{aggregate()} y parámetro \code{max\_workers} \\
+OE3 & \code{summary.csv}, \code{comparisons.csv} y script analítico \\
+OE4 & Validación por petición, 270 filas y pruebas unitarias en CI \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+La decisión no agrega un caché, base de datos ni servicio remoto. Introducir componentes ajenos modificaría varias variables a la vez y dificultaría atribuir una diferencia a la estrategia de composición. Por ello la comparación se realiza con el mismo código y únicamente tres valores de una configuración.
+
+\section{Arquitectura de la solución y del experimento}
+\subsection{Alternativas arquitectónicas}
+Se consideraron tres alternativas: invocación secuencial, ejecución concurrente con un grupo fijo de cuatro hilos y ejecución con ocho. Se adoptó la instrumentación de las tres, pues la tarea es estimar su comportamiento, no elegir una ganadora de antemano. Los enfoques asíncronos basados en \code{asyncio}, multiplexación HTTP/2 o despliegue sobre varias máquinas quedaron fuera: agregarían bibliotecas y otro conjunto de decisiones técnicas.
+
+\subsection{Vista de ejecución y controles}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{arquitectura_experimento.pdf}
+\caption{Arquitectura del banco: cliente agregador, servidor HTTP local, registro de duración y análisis fuera de línea.}
+\label{fig:arq}
+\end{figure}
+La Fig. \ref{fig:arq} muestra un servidor \code{ThreadingHTTPServer} conectado por HTTP sobre \code{127.0.0.1}. Cada petición \code{/dependency/i} espera 15 ms antes de devolver un JSON de tamaño pequeño y valor verificable. El servidor acepta hasta 64 conexiones en espera (\emph{listen backlog}) para no introducir una restricción accidental por el número de conexiones simultáneas. El cliente crea una conexión por dependencia mediante \code{urllib.request}; P4/P8 invocan el mismo \code{retrieve} en un \code{ThreadPoolExecutor}.
+
+El experimento se ejecutó en Linux con Python 3.13.5 sobre procesador reportado como AMD EPYC 9V74; el proceso disponía de cinco CPU lógicas. Se empleó \code{time.perf\_counter\_ns()} como instrumento monotónico en la frontera de \code{aggregate()}. Estas condiciones describen el ambiente de ejecución; no equivalen a una máquina virtual, despliegue multi-nodo o nube pública. El archivo \code{data/environment.json} guarda las versiones, hora UTC, semilla, CPU disponibles y restantes parámetros.
+
+\subsection{DevOps y materiales reproducibles}
+Los programas de prueba y análisis están separados para impedir que el reporte utilice datos construidos manualmente: \code{scripts/benchmark.py} produce \code{data/measurements.csv}; \code{scripts/analyze.py} valida cada fila y genera tablas en \code{results/}; \code{scripts/plot\_results.py} dibuja las figuras. Se incluyen \code{Dockerfile}, \code{docker-compose.yml}, dependencias con versiones fijadas, pruebas \code{unittest} y un flujo de GitHub Actions que ejecuta pruebas y recalcula estadísticas al publicar. La campaña cuyos resultados se citan se ejecutó en el host local, \emph{no} dentro de Docker; usar el contenedor sería una réplica bajo condiciones diferentes.
+
+\noindent\textbf{Repositorio público del proyecto:} \emph{pendiente de publicación en GitHub o GitLab}. El material completo se entrega como paquete ZIP adjunto. La URL definitiva debe incorporarse aquí antes de una entrega académica que exija un repositorio público. No se declara una URL inexistente como evidencia verificable.
+
+\section{Evaluación experimental}
+\subsection{Plan de medición y criterio}
+\begin{table}[!t]
+\caption{Protocolo de pruebas ejecutado}
+\label{tab:plan}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{@{}p{.27\columnwidth}X@{}}
+\toprule
+Elemento & Valor o regla \\ \midrule
+Condiciones & S (1), P4 (4), P8 (8) trabajadores \\
+Dependencias & 4, 8 y 16 respuestas por agregación \\
+Repeticiones & 30 mediciones por celda; 9 celdas \\
+Calentamiento & 5 por celda, excluidos (45) \\
+Orden & Aleatorio por bloque; semilla 20261123 \\
+Carga upstream & Demora programada 15 ms por respuesta HTTP local \\
+Observaciones & 270 duraciones medidas, 0 respuestas inválidas \\
+Aceptación & Para n=16, \(\pnov\leq90\) ms y todas las respuestas válidas \\
+Reloj & \code{perf\_counter\_ns}, tiempo de extremo a extremo del agregador \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La campaña consistió en 30 bloques por cada tamaño de entrada. En cada bloque se ejecutaron S, P4 y P8 en orden aleatorizado. Antes, cinco agregaciones por condición y tamaño sirvieron de calentamiento y no entraron en el CSV de mediciones. Todas las respuestas fueron validadas antes de registrar su duración. Se procesaron 2940 llamadas HTTP individuales al incluir calentamientos. La semilla fija el orden de las condiciones, pero \emph{no fija los tiempos observados}, ya que el reloj mide el comportamiento efectivo del host.
+
+\subsection{Métricas y contraste estadístico}
+Como las duraciones de servicios tienen posibles colas largas \cite{dean2013}, se reportan mediana, \pnov{} y \pnovn{} calculados sobre datos sin promediar, con cuantiles por interpolación lineal. Para evaluar una diferencia de latencia entre dos condiciones emparejadas por bloque se calculó \(D_b=T_{A,b}-T_{B,b}\) y se aplicó Wilcoxon unilateral de rangos con signo \cite{wilcoxon1945}. El tamaño del efecto se presenta como mediana de \(D_b\) en milisegundos, reducción relativa de medianas y efecto direccional \((n_+-n_-)/(n_++n_-)\); este último no equivale a la correlación biserial por rangos.
+
+El intervalo del 95\% de la mediana pareada se obtuvo con 10\,000 remuestreos \emph{bootstrap} de bloques, conservando su pareamiento \cite{efron1993}. Para limitar comparaciones oportunistas, las tres comparaciones por tamaño (S--P4, P4--P8 y S--P8) recibieron corrección de Holm. Los valores p indican evidencia de desplazamiento, no la importancia práctica. Con solo 30 corridas por grupo, \pnovn{} es \emph{descriptivo e impreciso}: el extremo depende de pocas observaciones y no basta para certificar un SLO de p99.
+
+\subsection{Mediciones obtenidas}
+\begin{table}[!t]
+\caption{Mediciones reales (ms), \(n=30\) por fila}
+\label{tab:resultados}
+\centering\footnotesize
+\begin{tabular}{@{}rrlrrr@{}}
+\toprule
+Dep. & Estr. & Mediana & \pnov{} & \pnovn{} & Válidas \\ \midrule
+4 & S  & 64,335 & 66,172 & 66,524 & 30/30 \\
+4 & P4 & 18,092 & 19,914 & 20,101 & 30/30 \\
+4 & P8 & 17,873 & 19,050 & 20,115 & 30/30 \\ \addlinespace
+8 & S  & 127,296 & 130,297 & 131,128 & 30/30 \\
+8 & P4 & 35,104 & 36,216 & 36,606 & 30/30 \\
+8 & P8 & 20,294 & 21,476 & 22,246 & 30/30 \\ \addlinespace
+16 & S  & 256,683 & 261,215 & 262,196 & 30/30 \\
+16 & P4 & 68,998 & 70,694 & 71,050 & 30/30 \\
+16 & P8 & 38,578 & 41,636 & 42,952 & 30/30 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+La Tabla \ref{tab:resultados} recoge las 270 lecturas efectivas de la campaña, agregadas \emph{únicamente para presentación}; los valores completos están en el CSV. Para 16 llamadas, P4 reduce la mediana de 256,683 a 68,998 ms, es decir, \(73,12\%\), y P8 a 38,578 ms (\(84,97\%\)). El umbral experimental de \(\pnov\leq90\) ms se incumple con S y se satisface con P4 y P8. El mismo patrón de disminución de medianas aparece para 4 y 8 dependencias, pero la ventaja de ocho trabajadores frente a cuatro es mínima cuando solo existen cuatro tareas.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{mediana_p95.pdf}
+\caption{Mediana (línea continua) y p95 (línea discontinua), calculados desde el CSV; umbral válido para n=16.}
+\label{fig:tendencia}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{distribucion_16.pdf}
+\caption{Distribución de las 30 duraciones individuales por configuración con 16 dependencias.}
+\label{fig:cajas}
+\end{figure}
+
+\subsection{Significancia y tamaño del efecto}
+\begin{table}[!t]
+\caption{Contrastes pareados para 16 dependencias}
+\label{tab:efecto}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{@{}p{.21\columnwidth}rXr@{}}
+\toprule
+Comparación & \(\widetilde{\Delta}\) (ms) & IC bootstrap 95\% (ms) & \(p_H\) \\ \midrule
+S \(\to\) P4 & 187,963 & [187,397; 189,161] & \(<0,001\) \\
+P4 \(\to\) P8 & 30,374 & [29,563; 30,642] & \(<0,001\) \\
+S \(\to\) P8 & 218,164 & [217,573; 219,093] & \(<0,001\) \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+En las tres comparaciones de la Tabla \ref{tab:efecto}, las 30 diferencias de bloque son positivas, con efecto direccional \(+1,00\) y valor p de Wilcoxon ajustado por Holm de aproximadamente \(2,79\times10^{-9}\). El intervalo de S--P4 no incluye cero y ofrece un efecto de casi 188 ms por agregación. Esto es una mejora medible y amplia en relación con el umbral de 90 ms; no se trata únicamente de una significancia numérica.
+
+En el extremo de cuatro dependencias, el contraste P4--P8 produjo una mediana pareada de 0,196 ms, IC 95\% [0,052; 0,375] ms y \(p_H=0,0213\). Aunque la diferencia resulta estadísticamente detectable en esta campaña, su valor absoluto es inferior a una milésima de segundo y no justifica por sí solo duplicar trabajadores. La misma decisión no puede trasladarse al escenario de 16 dependencias, donde P8 presenta una ventaja absoluta mucho mayor.
+
+\section{Amenazas a la validez}
+\begin{table}[!t]
+\caption{Amenazas y medidas de tratamiento}
+\label{tab:amenazas}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{@{}p{.32\columnwidth}X@{}}
+\toprule
+Amenaza & Tratamiento / límite \\ \midrule
+Datos upstream artificiales & Retardo de 15 ms y JSON simulados; no se infieren tiempos de nube real. \\
+Red y TLS ausentes & Loopback HTTP; replicar con redes, TLS, fallos y reintentos. \\
+Orden y calentamiento & Aleatorización por bloque y cinco calentamientos excluidos por celda. \\
+Cuello de aceptación TCP & Backlog fijo de 64 para todas las condiciones. \\
+Concurrencia \emph{interna} vs. carga & Una agregación a la vez; no mide múltiples usuarios ni throughput. \\
+Validez de la respuesta & Códigos HTTP y JSON completos comprobados por petición. \\
+Precisión de colas & Solo 30 observaciones/celda; p99 es exploratorio. \\
+Confusión de recursos & CPU/memoria no instrumentadas; una sola clase de host. \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{Validez interna:} mantener servidor, retardo, código de acceso y configuración entre condiciones limita factores de confusión. Sin embargo, el sistema operativo puede introducir ruido temporal y el emparejamiento por bloque solo mitiga, no elimina, deriva del entorno. La demora mediante \code{sleep} modela espera por E/S, no trabajo intensivo en CPU: si las tareas fueran computacionalmente costosas, los hilos de CPython podrían presentar otro comportamiento. No se instrumentaron consumo de CPU, memoria o cambios de frecuencia.
+
+\emph{Validez externa:} las dependencias son simuladas y locales. No se ensayaron autenticación, TLS, transporte WAN, fallos, límites externos, reintentos ni escalado cloud. La coincidencia de respuestas en esta prueba tampoco garantiza equivalencia semántica de aplicaciones con dependencias causales. \emph{Validez estadística:} 30 observaciones son suficientes para detectar diferencias grandes, pero insuficientes para una estimación estable de colas extremas; el remuestreo por bloque condiciona el intervalo a esta sesión de ejecución. \emph{Validez de constructo:} la duración medida incluye crear el grupo de hilos y conexiones TCP, lo cual hace que ``latencia de agregación'' sea inequívoca, pero no mide únicamente la espera upstream.
+
+\section{Discusión}
+\subsection{Atribución y alcance práctico}
+Los resultados apoyan un mecanismo esperado: las 16 esperas independientes se solapan al disponer de varios trabajadores. La caída de 261,2 a 70,7 ms en el percentil 95 supera ampliamente variaciones pequeñas del entorno. No obstante, la magnitud no debe interpretarse como aceleración de microservicios en producción: las respuestas se generaron con un servicio artificial diseñado para tener latencia regular y sin tráfico externo. La cercanía de mediana y percentiles en la campaña refleja precisamente esas condiciones controladas.
+
+El hecho de que P4 satisfaga \(\pnov\leq90\) ms y P8 lo mejore a 41,6 ms establece \emph{dos} conclusiones diferentes: P4 alcanza la meta predefinida con menos trabajadores; P8 ofrece mejor latencia en este escenario, a costa de incrementar el máximo de hilos. Como no se midió consumo de recursos ni costo operativo, los datos no justifican declarar P8 la mejor arquitectura global. Con cuatro dependencias, pasar de P4 a P8 apenas cambia la mediana. La concurrencia útil depende de la amplitud del grafo de tareas, como sugieren los enfoques de rutas críticas de sistemas distribuidos \cite{crisp2022}.
+
+\subsection{Relación con la literatura y calidad del software}
+La dependencia de los percentiles frente al \emph{fan-out} es coherente con el énfasis de Dean y Barroso \cite{dean2013}. Los trabajos de diagnóstico de microservicios \cite{seer2019,crisp2022} y control de admisión \cite{breakwater2020} analizan aspectos complementarios. El presente estudio no contradice sus resultados: limita la medición a una operación y explora un único mecanismo de paralelización. Desde el modelo de calidad ISO/IEC 25010:2023 \cite{iso25010}, se evalúa \emph{comportamiento temporal} de la eficiencia del desempeño; no se comprueban confiabilidad, utilización de recursos ni capacidad bajo saturación.
+
+\section{Conclusiones y trabajo futuro}
+La pregunta obtiene una respuesta afirmativa y delimitada: para llamadas independientes a un servidor HTTP local con retardo fijo de 15 ms, aumentar de uno a cuatro trabajadores reduce la mediana de 256,68 a 69,00 ms en el escenario de 16 dependencias. El percentil 95 baja de 261,22 a 70,69 ms y pasa el umbral previo de 90 ms. La diferencia pareada mediana es 187,96 ms, el intervalo bootstrap de 95\% es [187,40; 189,16] ms y el contraste ajustado respalda un desplazamiento positivo. Ocho trabajadores reducen todavía más la latencia hasta 38,58 ms de mediana, pero esa mejora debe confrontarse con un estudio de recursos antes de recomendarla.
+
+El aporte verificable es una cadena experimental autocontenida: misma operación, una sola variable arquitectónica, 270 mediciones reales registradas una por fila, validación funcional, estadísticas recalculables y scripts con configuración/CI. Para trabajo futuro se propone: (i) desplegar dependencias en diferentes máquinas o regiones cloud e introducir TLS y latencia WAN; (ii) evaluar carga sostenida con múltiples clientes y medir capacidad, CPU y memoria; (iii) ampliar repeticiones para estimar p99 con incertidumbre explícita; y (iv) comparar hilos con \code{asyncio}/HTTP/2 manteniendo el mismo patrón de carga y las mismas verificaciones de corrección.
+
+\section*{Nota de disponibilidad y transparencia}
+Los datos y las tablas se produjeron a partir de una ejecución observada el 23 de noviembre de 2026 (hora de Perú; 24 de noviembre UTC). El directorio \code{data/} conserva las 270 duraciones crudas; \code{results/} contiene las tablas derivadas, y \code{scripts/} permite repetir el cálculo. \textbf{No se dispone todavía de una URL pública verificable:} el repositorio debe publicarse y el enlace reemplazarse antes de presentar el trabajo como entrega definitiva.
+
+
+\appendix[Procedimiento de reproducción y auditoría de resultados]
+La reproducción se divide en dos tareas deliberadamente distintas: \emph{recalcular} estadísticas sobre la evidencia disponible y \emph{repetir} el experimento de red local, que generará nuevos tiempos. No deben confundirse: una réplica no tiene por qué coincidir byte a byte con los valores obtenidos el 23 de noviembre de 2026.
+
+\textbf{A. Auditoría sin volver a ejecutar la carga.} Desde la raíz del paquete, tras instalar \code{requirements.txt}, se ejecuta \code{python scripts/analyze.py}. Este comando comprueba que todas las respuestas tengan \code{response\_valid=true} y \code{phase=measured}; exige un bloque único por condición y tamaño; calcula cuantiles y forma los pares con el mismo bloque. Las salidas son \code{results/summary.csv}, \code{results/comparisons.csv} y \code{results/results.json}. Para regenerar gráficos se usa \code{python scripts/plot\_results.py}. El algoritmo de remuestreo obtiene 10\,000 conjuntos de índices con reemplazo y calcula, en cada réplica, la mediana de las diferencias \(D_b\); los límites se definen en los cuantiles 2,5 y 97,5 de esa distribución.
+
+\textbf{B. Repetición completa.} El comando siguiente conserva el número de réplicas, calentamientos, duración upstream y semilla del estudio, y escribe nuevos archivos para no sobrescribir las observaciones originales.
+\begin{quote}
+\footnotesize\ttfamily
+python scripts/benchmark.py --repetitions 30 \\
+\hspace*{.5em}--warmups 5 --sleep-ms 15 \\
+\hspace*{.5em}--seed 20261123 \\
+\hspace*{.5em}--out data/nueva-campana.csv \\
+\hspace*{.5em}--metadata data/nuevo-entorno.json
+\end{quote}
+Los parámetros por defecto emplean \(n=4,8,16\) y tres estrategias (S, P4, P8). Antes de una nueva campaña debe comprobarse el entorno: bibliotecas, afinidad de CPU, procesos de fondo, permisos de apertura de sockets y acceso a \code{localhost}. También debe conservarse el criterio de 90 ms previamente especificado, independientemente del resultado de la réplica.
+
+\textbf{C. Integridad y procedencia.} Para la campaña incorporada al presente artículo, el archivo \code{data/measurements.csv} contiene 271 líneas de texto: una cabecera y 270 observaciones. Su digest \emph{SHA-256}, escrito en dos segmentos consecutivos, es: \mbox{\scriptsize\texttt{30095cedc4da7b78e66bb0553af0961d0}}\allowbreak\mbox{\scriptsize\texttt{b11d33d1075c17147ccf8b56ab19f79}}. Se puede contrastar con \code{sha256sum data/measurements.csv} (o una implementación equivalente). El manifiesto del entorno informa 45 calentamientos descartados, un backlog de 64, 30 repeticiones por celda y versión Python 3.13.5. La etiqueta \code{unversioned\_snapshot} en el metadato indica que la campaña se ejecutó antes de asignar un commit Git; no se inventó una referencia de versión.
+
+\textbf{D. Publicación pública pendiente.} Una vez creado el repositorio real en GitHub o GitLab, deben subirse \code{scripts/}, \code{tests/}, \code{data/}, \code{results/}, \code{figures/}, \code{article/}, \code{Dockerfile}, el manifiesto de dependencias y el flujo de integración continua. Finalmente se reemplaza la indicación de repositorio pendiente, en la Sección IV-C, por la dirección pública real y se recompila este documento. Este último paso es necesario para satisfacer literalmente el requisito de una URL verificable del entregable.
+
+\begin{thebibliography}{00}
+\bibitem{dean2013} J. Dean y L. A. Barroso, ``The tail at scale,'' \emph{Communications of the ACM}, vol. 56, no. 2, pp. 74--80, 2013. doi: \href{https://doi.org/10.1145/2408776.2408794}{10.1145/2408776.2408794}.
+\bibitem{deathstar2019} Y. Gan \emph{et al.}, ``An open-source benchmark suite for microservices and their hardware-software implications for cloud \& edge systems,'' en \emph{Proc. ASPLOS}, 2019. doi: \href{https://doi.org/10.1145/3297858.3304013}{10.1145/3297858.3304013}.
+\bibitem{seer2019} Y. Gan \emph{et al.}, ``Seer: Leveraging big data to navigate the complexity of performance debugging in cloud microservices,'' en \emph{Proc. ASPLOS}, pp. 19--33, 2019. doi: \href{https://doi.org/10.1145/3297858.3304004}{10.1145/3297858.3304004}.
+\bibitem{breakwater2020} I. Cho, A. Saeed, J. Fried, S. J. Park, M. Alizadeh y A. Belay, ``Overload control for $\mu$s-scale RPCs with Breakwater,'' en \emph{Proc. USENIX OSDI}, 2020. Disponible: \url{https://www.usenix.org/conference/osdi20/presentation/cho}.
+\bibitem{crisp2022} Z. Zhang \emph{et al.}, ``CRISP: Critical path analysis of large-scale microservice architectures,'' en \emph{Proc. USENIX ATC}, 2022. Disponible: \url{https://www.usenix.org/conference/atc22/presentation/zhang-zhizhou}.
+\bibitem{mrpc2023} J. Chen \emph{et al.}, ``Remote procedure call as a managed system service,'' en \emph{Proc. USENIX NSDI}, 2023. Disponible: \url{https://www.usenix.org/conference/nsdi23/presentation/chen-jingrong}.
+\bibitem{mucache2024} H. Zhang \emph{et al.}, ``MuCache: A general framework for caching in microservice graphs,'' en \emph{Proc. USENIX NSDI}, 2024. Disponible: \url{https://www.usenix.org/conference/nsdi24/presentation/zhang-haoran}.
+\bibitem{wilcoxon1945} F. Wilcoxon, ``Individual comparisons by ranking methods,'' \emph{Biometrics Bulletin}, vol. 1, no. 6, pp. 80--83, 1945. doi: \href{https://doi.org/10.2307/3001968}{10.2307/3001968}.
+\bibitem{efron1993} B. Efron y R. J. Tibshirani, \emph{An Introduction to the Bootstrap}. New York, NY, EE. UU.: Chapman \& Hall, 1993. ISBN: 978-0-412-04231-7.
+\bibitem{iso25010} ISO/IEC, ``ISO/IEC 25010:2023: Systems and software engineering---SQuaRE---Product quality model,'' 2023. Disponible: \url{https://www.iso.org/standard/78176.html}.
+\end{thebibliography}
+
+\end{document}

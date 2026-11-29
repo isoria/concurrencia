@@ -1,0 +1,43 @@
+{
+  "experiment_name": "local_fanout_fanin_bounded_workers",
+  "started_utc": "2026-11-24T01:06:18.529218+00:00",
+  "ended_utc": "2026-11-24T01:06:41.780707+00:00",
+  "python_version": "3.13.5 (main, Jul 15 2026, 20:25:40) [GCC 14.2.0]",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "os_cpu_count": 5,
+  "available_cpus": 5,
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "conditions": [
+    {
+      "name": "S",
+      "max_workers": 1
+    },
+    {
+      "name": "P4",
+      "max_workers": 4
+    },
+    {
+      "name": "P8",
+      "max_workers": 8
+    }
+  ],
+  "sizes": [
+    4,
+    8,
+    16
+  ],
+  "warmups_per_condition_and_size": 5,
+  "repetitions_per_condition_and_size": 30,
+  "seed": 20261123,
+  "upstream_delay_ms": 15.0,
+  "transport": "HTTP over TCP loopback 127.0.0.1; one new connection per dependency",
+  "server_listen_backlog": 64,
+  "tool": "Python stdlib ThreadingHTTPServer / urllib / ThreadPoolExecutor",
+  "timing_point": "perf_counter_ns around complete aggregate() including worker-pool creation",
+  "correctness": "HTTP 200 + JSON consistency + all n distinct service identifiers",
+  "git_commit": "unversioned_snapshot",
+  "data_origin": "Actual local run; simulated service behavior, NOT synthetic timestamps and NOT production cloud",
+  "measured_rows": 270,
+  "warmup_rows_excluded": 45,
+  "upstream_requests_expected": 2940
+}

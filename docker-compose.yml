@@ -1,0 +1,7 @@
+services:
+  experimento:
+    build: .
+    volumes:
+      - ./data:/study/data
+      - ./results:/study/results
+    # Container results can differ from the documented native-host experiment.

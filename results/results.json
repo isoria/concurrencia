@@ -1,0 +1,216 @@
+{
+  "summary": [
+    {
+      "n_dependencies": 4,
+      "condition": "S",
+      "n": 30,
+      "median_ms": 64.334677,
+      "p95_ms": 66.171978,
+      "p99_ms": 66.5242322,
+      "min_ms": 63.507036,
+      "max_ms": 66.563446,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 4,
+      "condition": "P4",
+      "n": 30,
+      "median_ms": 18.091701,
+      "p95_ms": 19.91377185,
+      "p99_ms": 20.100963970000002,
+      "min_ms": 17.576531,
+      "max_ms": 20.15624,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 4,
+      "condition": "P8",
+      "n": 30,
+      "median_ms": 17.8728525,
+      "p95_ms": 19.0504735,
+      "p99_ms": 20.11488912,
+      "min_ms": 17.443051,
+      "max_ms": 20.402735,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 8,
+      "condition": "S",
+      "n": 30,
+      "median_ms": 127.29621499999999,
+      "p95_ms": 130.2968423,
+      "p99_ms": 131.12773977,
+      "min_ms": 126.688322,
+      "max_ms": 131.27059,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 8,
+      "condition": "P4",
+      "n": 30,
+      "median_ms": 35.1039605,
+      "p95_ms": 36.2162866,
+      "p99_ms": 36.60592526,
+      "min_ms": 33.912217,
+      "max_ms": 36.717084,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 8,
+      "condition": "P8",
+      "n": 30,
+      "median_ms": 20.2940495,
+      "p95_ms": 21.476043749999995,
+      "p99_ms": 22.24618821,
+      "min_ms": 19.694892,
+      "max_ms": 22.368786,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 16,
+      "condition": "S",
+      "n": 30,
+      "median_ms": 256.6826655,
+      "p95_ms": 261.21533855,
+      "p99_ms": 262.19584721999996,
+      "min_ms": 254.050437,
+      "max_ms": 262.516669,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 16,
+      "condition": "P4",
+      "n": 30,
+      "median_ms": 68.9979455,
+      "p95_ms": 70.6944767,
+      "p99_ms": 71.04989035,
+      "min_ms": 66.282204,
+      "max_ms": 71.106552,
+      "failures": 0
+    },
+    {
+      "n_dependencies": 16,
+      "condition": "P8",
+      "n": 30,
+      "median_ms": 38.5779275,
+      "p95_ms": 41.635678399999996,
+      "p99_ms": 42.95243271,
+      "min_ms": 37.022435,
+      "max_ms": 43.236256,
+      "failures": 0
+    }
+  ],
+  "comparisons": [
+    {
+      "n_dependencies": 4,
+      "comparison": "S->P4",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 46.14636349999999,
+      "ci95_low_ms": 45.576054,
+      "ci95_high_ms": 46.7139055,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 71.87877231434612,
+      "holm_p": 2.7939677238464355e-09
+    },
+    {
+      "n_dependencies": 4,
+      "comparison": "P4->P8",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 0.19612799999999986,
+      "ci95_low_ms": 0.05159850000000077,
+      "ci95_high_ms": 0.3751490000000004,
+      "wilcoxon_p_one_sided": 0.02132585272192955,
+      "direction_effect": 0.4,
+      "reduction_of_group_medians_pct": 1.2096623750304076,
+      "holm_p": 0.02132585272192955
+    },
+    {
+      "n_dependencies": 4,
+      "comparison": "S->P8",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 46.211515500000004,
+      "ci95_low_ms": 45.969371,
+      "ci95_high_ms": 46.7696455,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 72.2189442250561,
+      "holm_p": 2.7939677238464355e-09
+    },
+    {
+      "n_dependencies": 8,
+      "comparison": "S->P4",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 92.238617,
+      "ci95_low_ms": 92.0112155,
+      "ci95_high_ms": 92.55539149999998,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 72.42340591195111,
+      "holm_p": 2.7939677238464355e-09
+    },
+    {
+      "n_dependencies": 8,
+      "comparison": "P4->P8",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 14.6559025,
+      "ci95_low_ms": 14.066208500000002,
+      "ci95_high_ms": 15.1216095,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 42.1887182786683,
+      "holm_p": 2.7939677238464355e-09
+    },
+    {
+      "n_dependencies": 8,
+      "comparison": "S->P8",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 107.095123,
+      "ci95_low_ms": 106.80821750000001,
+      "ci95_high_ms": 107.3760575,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 84.05761750260996,
+      "holm_p": 2.7939677238464355e-09
+    },
+    {
+      "n_dependencies": 16,
+      "comparison": "S->P4",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 187.96284400000002,
+      "ci95_low_ms": 187.39707199999998,
+      "ci95_high_ms": 189.16067950000001,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 73.11935912555809,
+      "holm_p": 2.7939677238464355e-09
+    },
+    {
+      "n_dependencies": 16,
+      "comparison": "P4->P8",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 30.373694499999996,
+      "ci95_low_ms": 29.5630045,
+      "ci95_high_ms": 30.641577500000004,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 44.088295353663824,
+      "holm_p": 2.7939677238464355e-09
+    },
+    {
+      "n_dependencies": 16,
+      "comparison": "S->P8",
+      "n_pairs": 30,
+      "paired_median_delta_ms": 218.1639235,
+      "ci95_low_ms": 217.5734665,
+      "ci95_high_ms": 219.0933205,
+      "wilcoxon_p_one_sided": 9.313225746154785e-10,
+      "direction_effect": 1.0,
+      "reduction_of_group_medians_pct": 84.97057546723973,
+      "holm_p": 2.7939677238464355e-09
+    }
+  ],
+  "quantile": "numpy percentile linear interpolation",
+  "paired_CI": "10000 bootstrap resamples of block-paired differences",
+  "hypothesis_test": "one-sided paired Wilcoxon, three comparisons per size with Holm adjustment"
+}
